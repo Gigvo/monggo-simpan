@@ -1,0 +1,32 @@
+#!/usr/sbin/nft -f
+flush ruleset
+
+table inet filter {
+    chain input {
+        type filter hook input priority 0; policy drop;
+
+        iif "lo" accept
+        ct state established,related accept
+        ct state invalid drop
+
+        # VLAN 10 (10.10.10.0/24): Admin SSH, Prometheus scrape, Loki, NUT
+        ip saddr 10.10.10.0/24 tcp dport { 22, 9090, 9100, 9633, 3100, 3493 } accept
+
+        # VLAN 20 (10.10.20.0/24): MinIO replication, KES KMS, Vault, PostgreSQL
+        ip saddr 10.10.20.0/24 tcp dport { 9000, 9001, 7373, 8200, 5432, 8000 } accept
+
+        # VLAN 30 (10.10.30.0/24): Public/Campus HTTPS (443) only on Edge
+        ip saddr 10.10.30.0/24 tcp dport 443 accept
+
+        # ICMP rate-limited for diagnostics
+        ip protocol icmp limit rate 5/second accept
+    }
+
+    chain forward {
+        type filter hook forward priority 0; policy drop;
+    }
+
+    chain output {
+        type filter hook output priority 0; policy accept;
+    }
+}

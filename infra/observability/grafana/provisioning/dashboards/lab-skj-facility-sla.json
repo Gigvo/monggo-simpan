@@ -1,0 +1,37 @@
+{
+  "title": "Lab SKJ — Facility, PUE & SLA",
+  "uid": "lab-skj-facility-sla",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Rack Temperature (°C, Target 20-24)",
+      "gridPos": { "x": 0, "y": 0, "w": 8, "h": 5 },
+      "targets": [{ "expr": "labskj_rack_temperature_celsius" }]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "UPS Battery Charge (%)",
+      "gridPos": { "x": 8, "y": 0, "w": 8, "h": 5 },
+      "targets": [{ "expr": "nut_battery_charge" }]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Endpoint Availability (30d %)",
+      "gridPos": { "x": 16, "y": 0, "w": 8, "h": 5 },
+      "targets": [{ "expr": "100 * avg_over_time(up{job=\"minio-cluster\"}[30d])" }]
+    },
+    {
+      "id": 4,
+      "type": "logs",
+      "title": "Immutable Audit Logs (Nginx Edge -> Loki)",
+      "gridPos": { "x": 0, "y": 5, "w": 24, "h": 10 },
+      "targets": [{ "expr": "{job=\"nginx-edge\"}" }]
+    }
+  ]
+}

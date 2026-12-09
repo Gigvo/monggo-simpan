@@ -1,0 +1,53 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# Node / Next.js
+node_modules/
+services/web-portal/.next/
+services/web-portal/out/
+services/web-portal/coverage/
+services/web-portal/next-env.d.ts
+*.tsbuildinfo
+npm-debug.log*
+.pnpm-store/
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+*.crt
+*.csr
+*.srl
+infra/nginx/certs/*
+!infra/nginx/certs/.gitkeep
+infra/vault/certs/*
+!infra/vault/certs/.gitkeep
+infra/vault/data/*
+!infra/vault/data/.gitkeep
+infra/vault/init-keys.json
+
+# Terraform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+
+# Misc / Backups / Benchmarks
+backups/
+*.tar.gz.enc
+*.dump
+*.log
+.DS_Store

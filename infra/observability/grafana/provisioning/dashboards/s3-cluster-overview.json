@@ -1,0 +1,51 @@
+{
+  "title": "Monggo Simpan — S3 Cluster EC:4 Overview",
+  "uid": "monggo-s3-cluster",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Online Nodes (Target: 4)",
+      "gridPos": { "x": 0, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "count(up{job=\"minio-cluster\"} == 1)" }]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Offline Drives (Target: 0)",
+      "gridPos": { "x": 6, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "max(minio_cluster_drive_offline_total)" }]
+    },
+    {
+      "id": 3,
+      "type": "gauge",
+      "title": "Usable Capacity Used (%)",
+      "gridPos": { "x": 12, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "100 * (minio_cluster_capacity_usable_total_bytes - minio_cluster_capacity_usable_free_bytes) / minio_cluster_capacity_usable_total_bytes" }]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "S3 API p95 Latency (ms)",
+      "gridPos": { "x": 18, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "1000 * histogram_quantile(0.95, sum(rate(minio_s3_requests_ttfb_seconds_bucket[5m])) by (le))" }]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "S3 Traffic Rate (req/s)",
+      "gridPos": { "x": 0, "y": 4, "w": 12, "h": 8 },
+      "targets": [{ "expr": "sum(rate(minio_s3_requests_total[1m])) by (api)" }]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "S3 Errors (4xx / 5xx)",
+      "gridPos": { "x": 12, "y": 4, "w": 12, "h": 8 },
+      "targets": [{ "expr": "sum(rate(minio_s3_requests_errors_total[1m])) by (api)" }]
+    }
+  ]
+}

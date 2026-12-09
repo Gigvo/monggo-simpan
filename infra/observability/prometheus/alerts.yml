@@ -1,0 +1,202 @@
+groups:
+  - name: lab-skj-availability
+    rules:
+      - alert: MinIODriveOffline
+        expr: minio_cluster_drive_offline_total > 0
+        for: 1m
+        labels:
+          severity: warning
+          category: availability
+        annotations:
+          summary: "MinIO drive offline terdeteksi pada klaster SKJ"
+          description: "Jumlah drive offline = {{ $value }}. Periksa log systemd & jalankan prosedur replace/mc admin heal."
+
+      - alert: MinIONodeOffline
+        expr: minio_cluster_nodes_offline_total >= 1 or up{job="minio-cluster"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          category: availability
+        annotations:
+          summary: "Node MinIO offline / endpoint tidak responsif"
+          description: "Target {{ $labels.instance }} offline. Periksa jaringan VLAN 20 dan systemd minio."
+
+  - name: lab-skj-capacity
+    rules:
+      - alert: StorageCapacityWarning
+        expr: (minio_cluster_capacity_usable_total_bytes - minio_cluster_capacity_usable_free_bytes) / minio_cluster_capacity_usable_total_bytes >= 0.75
+        for: 5m
+        labels:
+          severity: warning
+          category: capacity
+        annotations:
+          summary: "Utilisasi storage klaster >= 75%"
+          description: "Evaluasi kuota tenant, aktifkan lifecycle prune 7d/30d, dan siapkan rencana ekspansi disk."
+
+      - alert: StorageCapacityCritical
+        expr: (minio_cluster_capacity_usable_total_bytes - minio_cluster_capacity_usable_free_bytes) / minio_cluster_capacity_usable_total_bytes >= 0.85
+        for: 5m
+        labels:
+          severity: critical
+          category: capacity
+        annotations:
+          summary: "Utilisasi storage klaster >= 85% (KRITIS)"
+          description: "Segera jalankan scale-out pool MinIO atau bebaskan kuota non-esensial."
+
+      - alert: StorageCapacityPredictedFull7d
+        expr: predict_linear(minio_cluster_capacity_usable_free_bytes[6h], 7 * 24 * 3600) <= 0
+        for: 30m
+        labels:
+          severity: warning
+          category: capacity
+        annotations:
+          summary: "Proyeksi linier menunjukkan storage penuh dalam <= 7 hari"
+          description: "Berdasarkan laju pertumbuhan 6 jam terakhir, kapasitas bebas mendekati 0 dalam 7 hari."
+
+  - name: lab-skj-disk-smart
+    rules:
+      - alert: DiskBadSectorsWarning
+        expr: smartmon_reallocated_sector_ct_raw_value > 0
+        for: 5m
+        labels:
+          severity: warning
+          category: disk-health
+        annotations:
+          summary: "SMART Reallocated Sector > 0 pada {{ $labels.disk }}"
+          description: "Siapkan cold spare HDD dan jadwalkan penggantian preventif."
+
+      - alert: DiskBadSectorsCritical
+        expr: smartmon_reallocated_sector_ct_raw_value > 10
+        for: 1m
+        labels:
+          severity: critical
+          category: disk-health
+        annotations:
+          summary: "SMART Reallocated Sector > 10 pada {{ $labels.disk }}"
+          description: "Segera ganti disk dan jalankan mc admin heal skjs3 --recursive."
+
+      - alert: DiskTemperatureWarning
+        expr: smartmon_temperature_celsius_raw_value > 45
+        for: 5m
+        labels:
+          severity: warning
+          category: disk-health
+        annotations:
+          summary: "Suhu HDD > 45°C pada {{ $labels.disk }}"
+          description: "Periksa aliran udara rak front-to-back dan blanking panel."
+
+      - alert: DiskTemperatureCritical
+        expr: smartmon_temperature_celsius_raw_value > 52
+        for: 2m
+        labels:
+          severity: critical
+          category: disk-health
+        annotations:
+          summary: "Suhu HDD > 52°C pada {{ $labels.disk }} (KRITIS)"
+          description: "Risiko kerusakan media tinggi. Periksa AC ruang server Lab SKJ segera."
+
+  - name: lab-skj-api-performance
+    rules:
+      - alert: S3ApiLatencyP95Warning
+        expr: histogram_quantile(0.95, sum(rate(minio_s3_requests_ttfb_seconds_bucket[5m])) by (le)) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+          category: api-performance
+        annotations:
+          summary: "Latensi S3 API p95 > 500 ms"
+          description: "Audit beban trafik Nginx dan bottleneck I/O disk."
+
+      - alert: S3ApiLatencyP95Critical
+        expr: histogram_quantile(0.95, sum(rate(minio_s3_requests_ttfb_seconds_bucket[5m])) by (le)) > 1.5
+        for: 2m
+        labels:
+          severity: critical
+          category: api-performance
+        annotations:
+          summary: "Latensi S3 API p95 > 1.500 ms (KRITIS)"
+          description: "Kemungkinan saturasi disk I/O atau serangan DDoS pada edge Nginx."
+
+      - alert: S3Api5xxRateWarning
+        expr: sum(rate(minio_s3_requests_errors_total[5m])) / clamp_min(sum(rate(minio_s3_requests_total[5m])), 1) > 0.01
+        for: 5m
+        labels:
+          severity: warning
+          category: api-performance
+        annotations:
+          summary: "Rasio error S3 5xx > 1%"
+          description: "Periksa kesehatan backend MinIO dan quorum disk."
+
+      - alert: S3Api5xxRateCritical
+        expr: sum(rate(minio_s3_requests_errors_total[5m])) / clamp_min(sum(rate(minio_s3_requests_total[5m])), 1) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+          category: api-performance
+        annotations:
+          summary: "Rasio error S3 5xx > 5% (KRITIS)"
+          description: "Aktifkan triase insiden Sev-1/Sev-2 sesuai SOP."
+
+  - name: lab-skj-compute
+    rules:
+      - alert: HighCPUWarning
+        expr: (1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m]))) >= 0.80
+        for: 10m
+        labels:
+          severity: warning
+          category: compute
+        annotations:
+          summary: "Utilisasi CPU >= 80% selama 10 menit pada {{ $labels.instance }}"
+          description: "Identifikasi proses dominan; pertimbangkan scale-up vCPU."
+
+      - alert: CriticalCPU
+        expr: (1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m]))) >= 0.92
+        for: 5m
+        labels:
+          severity: critical
+          category: compute
+        annotations:
+          summary: "Utilisasi CPU >= 92% selama 5 menit pada {{ $labels.instance }}"
+          description: "Segera evaluasi beban komputasi VM atau aktifkan mitigasi trafik."
+
+  - name: lab-skj-facility
+    rules:
+      - alert: RackTemperatureWarning
+        expr: labskj_rack_temperature_celsius > 25
+        for: 5m
+        labels:
+          severity: warning
+          category: facility
+        annotations:
+          summary: "Suhu ruang rak Lab SKJ > 25°C"
+          description: "Periksa setpoint AC ruang server Lab SKJ (target ASHRAE 20-24°C)."
+
+      - alert: RackTemperatureCritical
+        expr: labskj_rack_temperature_celsius > 28
+        for: 2m
+        labels:
+          severity: critical
+          category: facility
+        annotations:
+          summary: "Suhu ruang rak Lab SKJ > 28°C (KRITIS)"
+          description: "Melebihi batas ASHRAE TC 9.9 (27°C). Jalankan prosedur pengurangan beban/shutdown darurat."
+
+      - alert: UPSBatteryWarning
+        expr: nut_battery_charge < 60
+        for: 1m
+        labels:
+          severity: warning
+          category: facility
+        annotations:
+          summary: "Kapasitas baterai UPS Lab SKJ < 60%"
+          description: "Listrik PLN padam; pantau runtime baterai UPS Online 3 kVA."
+
+      - alert: UPSBatteryCritical
+        expr: nut_battery_charge < 25
+        for: 30s
+        labels:
+          severity: critical
+          category: facility
+        annotations:
+          summary: "Kapasitas baterai UPS Lab SKJ < 25% — EKSEKUSI GRACEFUL SHUTDOWN"
+          description: "Agen NUT wajib mengeksekusi shutdown terurut: Edge -> Control -> MinIO -> Proxmox Host."

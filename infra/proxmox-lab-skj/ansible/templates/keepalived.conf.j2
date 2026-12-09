@@ -1,0 +1,24 @@
+# Keepalived VRRP HA Configuration for Dual Edge Load Balancer (Saran 6.2)
+vrrp_script chk_nginx {
+    script "/usr/bin/killall -0 nginx"
+    interval 2
+    weight 20
+}
+
+vrrp_instance VI_SKJ_EDGE {
+    state {{ keepalived_state | default('MASTER') }}
+    interface ens18
+    virtual_router_id 51
+    priority {{ keepalived_priority | default(150) }}
+    advert_int 1
+    authentication {
+        auth_type PASS
+        auth_pass {{ keepalived_vrrp_pass }}
+    }
+    virtual_ipaddress {
+        10.10.30.10/24
+    }
+    track_script {
+        chk_nginx
+    }
+}

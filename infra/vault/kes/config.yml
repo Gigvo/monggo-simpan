@@ -1,0 +1,24 @@
+address: :7373
+
+tls:
+  key: /etc/kes/certs/kes.key
+  cert: /etc/kes/certs/kes.crt
+
+policy:
+  minio:
+    allow:
+      - /v1/key/create/skj-s3-master-key
+      - /v1/key/generate/skj-s3-master-key
+      - /v1/key/decrypt/skj-s3-master-key
+      - /v1/key/status/skj-s3-master-key
+
+keystore:
+  vault:
+    endpoint: http://vault:8200
+    version: v2
+    mount: kv
+    prefix: kes
+    approle:
+      id: ${KES_VAULT_APPROLE_ID:-}
+      secret: ${KES_VAULT_APPROLE_SECRET:-}
+      retry: 15s

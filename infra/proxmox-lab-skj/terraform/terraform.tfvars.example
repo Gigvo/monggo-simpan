@@ -1,0 +1,10 @@
+proxmox_endpoint     = "https://10.10.10.2:8006/"
+proxmox_api_token    = "terraform@pve!labskj=CHANGE_ME_PROXMOX_API_TOKEN"
+proxmox_insecure     = true
+proxmox_host_1       = "pve-skj-01"
+proxmox_host_2       = "pve-skj-02"
+ubuntu_template_vmid = 9000
+ssd_datastore        = "local-lvm"
+data_datastore       = "skj-hdd-pool"
+vm_bridge            = "vmbr0"
+ssh_public_key       = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI_REPLACE_WITH_YOUR_PUBLIC_KEY ops@labskj"

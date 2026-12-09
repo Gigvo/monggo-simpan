@@ -1,0 +1,330 @@
+name: monggo-simpan
+
+x-minio-common: &minio-common
+  image: quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z
+  restart: unless-stopped
+  environment:
+    MINIO_ROOT_USER: ${MINIO_ROOT_USER:-skj-s3-admin}
+    MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-dev-only-change-in-env-9981}
+    MINIO_STORAGE_CLASS_STANDARD: ${MINIO_STORAGE_CLASS_STANDARD:-EC:4}
+    MINIO_PROMETHEUS_AUTH_TYPE: public
+    MINIO_ADDRESS: ":9000"
+    MINIO_CONSOLE_ADDRESS: ":9001"
+  command: server --console-address ":9001" http://minio{1...4}:9000/data{1...4}
+  networks:
+    - vlan20_storage
+  healthcheck:
+    test: ["CMD", "mc", "ready", "local"]
+    interval: 15s
+    timeout: 5s
+    retries: 5
+    start_period: 15s
+
+services:
+  # ===========================================================================
+  # Data Plane: 4-Node Distributed MinIO Cluster (16 Volumes, Erasure Coding EC:4)
+  # ===========================================================================
+  minio1:
+    <<: *minio-common
+    container_name: vm-minio-01
+    hostname: minio1
+    volumes:
+      - minio1_data1:/data1
+      - minio1_data2:/data2
+      - minio1_data3:/data3
+      - minio1_data4:/data4
+
+  minio2:
+    <<: *minio-common
+    container_name: vm-minio-02
+    hostname: minio2
+    volumes:
+      - minio2_data1:/data1
+      - minio2_data2:/data2
+      - minio2_data3:/data3
+      - minio2_data4:/data4
+
+  minio3:
+    <<: *minio-common
+    container_name: vm-minio-03
+    hostname: minio3
+    volumes:
+      - minio3_data1:/data1
+      - minio3_data2:/data2
+      - minio3_data3:/data3
+      - minio3_data4:/data4
+
+  minio4:
+    <<: *minio-common
+    container_name: vm-minio-04
+    hostname: minio4
+    volumes:
+      - minio4_data1:/data1
+      - minio4_data2:/data2
+      - minio4_data3:/data3
+      - minio4_data4:/data4
+
+  # ===========================================================================
+  # Edge & Load Balancer (VLAN 30 Public/Campus <-> VLAN 20 Storage)
+  # ===========================================================================
+  nginx:
+    image: nginx:1.24-alpine
+    container_name: vm-edge-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./infra/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./infra/nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./infra/nginx/certs:/etc/nginx/certs:ro
+      - nginx_logs:/var/log/nginx
+    networks:
+      - vlan30_edge
+      - vlan20_storage
+      - vlan10_mgmt
+    depends_on:
+      minio1:
+        condition: service_healthy
+      minio2:
+        condition: service_healthy
+      minio3:
+        condition: service_healthy
+      minio4:
+        condition: service_healthy
+      control-plane:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- --no-check-certificate https://localhost/healthz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  # ===========================================================================
+  # Control Plane & KMS (VLAN 10 Mgmt + VLAN 20 Storage)
+  # ===========================================================================
+  postgres:
+    image: postgres:16-alpine
+    container_name: skj-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-monggo_simpan}
+      POSTGRES_USER: ${POSTGRES_USER:-monggo_cp}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dev-only-pg-pass}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    networks:
+      - vlan10_mgmt
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-monggo_cp} -d ${POSTGRES_DB:-monggo_simpan}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  control-plane:
+    build:
+      context: ./services/control-plane
+      dockerfile: Dockerfile
+    container_name: vm-control-cp
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://monggo_cp:dev-only-pg-pass@postgres:5432/monggo_simpan}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-only-jwt-secret-key-min-32-chars-labskj}
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+      JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-60}
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-minio}
+      S3_INTERNAL_ENDPOINT: ${S3_INTERNAL_ENDPOINT:-http://minio1:9000}
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-https://s3.labskj.internal}
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-skj-s3-admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-dev-only-change-in-env-9981}
+      S3_VERIFY_SSL: ${S3_VERIFY_SSL:-false}
+      VAULT_ADDR: ${VAULT_ADDR:-http://vault:8200}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3000,https://s3.labskj.internal,https://localhost}
+    networks:
+      - vlan10_mgmt
+      - vlan20_storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio1:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  web-portal:
+    build:
+      context: ./services/web-portal
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+        NEXT_PUBLIC_S3_ENDPOINT: ${NEXT_PUBLIC_S3_ENDPOINT:-https://s3.labskj.internal}
+    container_name: vm-control-portal
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+      NEXT_PUBLIC_S3_ENDPOINT: ${NEXT_PUBLIC_S3_ENDPOINT:-https://s3.labskj.internal}
+    networks:
+      - vlan10_mgmt
+      - vlan30_edge
+    depends_on:
+      control-plane:
+        condition: service_healthy
+
+  vault:
+    image: hashicorp/vault:1.17
+    container_name: vm-control-vault
+    restart: unless-stopped
+    cap_add:
+      - IPC_LOCK
+    ports:
+      - "127.0.0.1:8200:8200"
+    volumes:
+      - ./infra/vault/config/vault.hcl:/vault/config/vault.hcl:ro
+      - ./infra/vault/data:/vault/file
+    command: server -config=/vault/config/vault.hcl
+    networks:
+      - vlan10_mgmt
+      - vlan20_storage
+
+  kes:
+    image: minio/kes:2025-03-12T09-35-18Z
+    profiles: ["kms"]
+    container_name: vm-control-kes
+    restart: unless-stopped
+    cap_add:
+      - IPC_LOCK
+    ports:
+      - "127.0.0.1:7373:7373"
+    volumes:
+      - ./infra/vault/kes/config.yml:/etc/kes/config.yml:ro
+      - ./infra/vault/certs:/etc/kes/certs:ro
+    command: server --config=/etc/kes/config.yml --auth=off
+    networks:
+      - vlan20_storage
+    depends_on:
+      - vault
+
+  # ===========================================================================
+  # Observability Stack (VLAN 10 Management)
+  # ===========================================================================
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: vm-obs-prometheus
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./infra/observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/observability/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prom_data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=30d"
+      - "--web.enable-lifecycle"
+    networks:
+      - vlan10_mgmt
+      - vlan20_storage
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: vm-obs-alertmanager
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9093:9093"
+    volumes:
+      - ./infra/observability/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    networks:
+      - vlan10_mgmt
+
+  loki:
+    image: grafana/loki:3.1.1
+    container_name: vm-obs-loki
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3100:3100"
+    volumes:
+      - ./infra/observability/loki/loki-config.yml:/etc/loki/local-config.yaml:ro
+      - loki_data:/loki
+    command: -config.file=/etc/loki/local-config.yaml
+    networks:
+      - vlan10_mgmt
+
+  promtail:
+    image: grafana/promtail:3.1.1
+    container_name: vm-obs-promtail
+    restart: unless-stopped
+    volumes:
+      - ./infra/observability/loki/promtail-config.yml:/etc/promtail/config.yml:ro
+      - nginx_logs:/var/log/nginx:ro
+    command: -config.file=/etc/promtail/config.yml
+    networks:
+      - vlan10_mgmt
+    depends_on:
+      - loki
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    container_name: vm-obs-grafana
+    restart: unless-stopped
+    ports:
+      - "3001:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-dev-only-grafana-pass}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./infra/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana_data:/var/lib/grafana
+    networks:
+      - vlan10_mgmt
+    depends_on:
+      - prometheus
+      - loki
+
+networks:
+  vlan10_mgmt:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.10.10.0/24
+  vlan20_storage:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.10.20.0/24
+  vlan30_edge:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.10.30.0/24
+
+volumes:
+  minio1_data1:
+  minio1_data2:
+  minio1_data3:
+  minio1_data4:
+  minio2_data1:
+  minio2_data2:
+  minio2_data3:
+  minio2_data4:
+  minio3_data1:
+  minio3_data2:
+  minio3_data3:
+  minio3_data4:
+  minio4_data1:
+  minio4_data2:
+  minio4_data3:
+  minio4_data4:
+  pg_data:
+  nginx_logs:
+  prom_data:
+  loki_data:
+  grafana_data:
