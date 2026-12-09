@@ -1,0 +1,11 @@
+[Unit]
+Description=Monggo Simpan Restic AES-256 Automated Backup
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/monggo-simpan/restic.env
+ExecStart=/usr/local/bin/restic-backup.sh
+Nice=10
+IOSchedulingClass=best-effort
