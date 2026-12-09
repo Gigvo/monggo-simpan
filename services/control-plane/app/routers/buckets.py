@@ -1,9 +1,10 @@
-"""Buckets router: S3 bucket provisioning, quota enforcement, and WORM Object Lock settings."""
+"""Buckets router: S3 bucket provisioning, aggregate quota enforcement, and WORM Object Lock settings."""
 
+import asyncio
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -54,7 +55,7 @@ async def create_bucket(
     db: Annotated[AsyncSession, Depends(get_db)],
     storage: Annotated[StorageBackend, Depends(get_storage_backend)],
 ) -> BucketResponse:
-    """Create a new S3 bucket with optional Object Lock WORM & quota enforcement."""
+    """Create a new S3 bucket while enforcing total per-user quota across buckets."""
     if payload.is_public and current_user.role != "admin":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -65,13 +66,24 @@ async def create_bucket(
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Nama bucket sudah digunakan.")
 
-    requested_bytes = min(payload.quota_gb * GB_BYTES, current_user.quota_bytes)
+    allocated_total = (
+        await db.execute(select(func.coalesce(func.sum(BucketRecord.quota_bytes), 0)).where(BucketRecord.owner_id == current_user.id))
+    ).scalar_one()
+    remaining_bytes = current_user.quota_bytes - int(allocated_total)
+    requested_bytes = payload.quota_gb * GB_BYTES
+    if requested_bytes > remaining_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Sisa kuota paket tidak mencukupi (tersisa {max(remaining_bytes // GB_BYTES, 0)} GB).",
+        )
+
     try:
-        storage.create_bucket(
-            bucket_name=payload.name,
-            object_lock_enabled=payload.object_lock_enabled,
-            retention_mode=payload.retention_mode,
-            retention_days=payload.retention_days,
+        await asyncio.to_thread(
+            storage.create_bucket,
+            payload.name,
+            payload.object_lock_enabled,
+            payload.retention_mode,
+            payload.retention_days,
         )
     except StorageOperationError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
@@ -129,7 +141,7 @@ async def update_retention(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Object Lock tidak aktif pada bucket ini.")
 
     try:
-        storage.update_bucket_retention(bucket.name, payload.retention_mode, payload.retention_days)
+        await asyncio.to_thread(storage.update_bucket_retention, bucket.name, payload.retention_mode, payload.retention_days)
     except StorageOperationError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
@@ -162,7 +174,7 @@ async def delete_bucket(
     """Delete an empty bucket."""
     bucket = await _get_owned_bucket(bucket_name, current_user, db)
     try:
-        storage.delete_bucket(bucket.name)
+        await asyncio.to_thread(storage.delete_bucket, bucket.name)
     except StorageOperationError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 

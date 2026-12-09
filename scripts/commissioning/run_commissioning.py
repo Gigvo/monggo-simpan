@@ -126,9 +126,13 @@ def check_worm_object_lock(s3, worm_bucket: str) -> CommissioningResult:
             if code not in {"BucketAlreadyOwnedByYou", "BucketAlreadyExists"}:
                 raise
 
-        s3.put_object(Bucket=worm_bucket, Key=key, Body=b"protected-worm-snapshot")
+        put_resp = s3.put_object(Bucket=worm_bucket, Key=key, Body=b"protected-worm-snapshot")
+        version_id = put_resp.get("VersionId")
         try:
-            s3.delete_object(Bucket=worm_bucket, Key=key)
+            del_kwargs = {"Bucket": worm_bucket, "Key": key}
+            if version_id:
+                del_kwargs["VersionId"] = version_id
+            s3.delete_object(**del_kwargs)
             return CommissioningResult(3, "Proteksi Ransomware (WORM)", "FAIL", "DELETE tidak ditolak")
         except ClientError as exc:
             code = exc.response.get("Error", {}).get("Code", "")

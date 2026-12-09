@@ -1,6 +1,8 @@
 """S3 Storage Backend abstraction (MinIO EC:4 + In-Memory test backend)."""
 
 import hashlib
+import os
+import subprocess
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
@@ -32,7 +34,7 @@ class StoredObjectInfo:
 
 
 class StorageBackend(Protocol):
-    """Abstract interface for S3-compatible object operations."""
+    """Abstract interface for S3-compatible object and IAM operations."""
 
     def create_bucket(
         self,
@@ -48,21 +50,34 @@ class StorageBackend(Protocol):
 
     def list_objects(self, bucket_name: str) -> list[StoredObjectInfo]: ...
 
-    def put_object(self, bucket_name: str, key: str, data: bytes, content_type: str = "application/octet-stream") -> StoredObjectInfo: ...
+    def get_object_size(self, bucket_name: str, key: str) -> int | None: ...
+
+    def put_object(
+        self,
+        bucket_name: str,
+        key: str,
+        data: bytes,
+        content_type: str = "application/octet-stream",
+    ) -> StoredObjectInfo: ...
 
     def get_object(self, bucket_name: str, key: str) -> tuple[bytes, str]: ...
 
-    def delete_object(self, bucket_name: str, key: str) -> None: ...
+    def delete_object(self, bucket_name: str, key: str) -> int: ...
+
+    def create_access_key(self, access_key: str, secret_key: str, policy_scope: str) -> None: ...
+
+    def revoke_access_key(self, access_key: str) -> None: ...
 
     def health_check(self) -> dict[str, object]: ...
 
 
 class InMemoryStorageBackend:
-    """Deterministic in-memory S3 backend enforcing Object Lock WORM semantics."""
+    """Deterministic in-memory S3 backend enforcing Object Lock WORM and IAM state."""
 
     def __init__(self) -> None:
         self._buckets: dict[str, dict[str, object]] = {}
         self._objects: dict[str, dict[str, dict[str, object]]] = {}
+        self._keys: dict[str, dict[str, object]] = {}
 
     def create_bucket(
         self,
@@ -119,6 +134,10 @@ class InMemoryStorageBackend:
             )
         return items
 
+    def get_object_size(self, bucket_name: str, key: str) -> int | None:
+        meta = self._objects.get(bucket_name, {}).get(key)
+        return int(meta["size_bytes"]) if meta else None  # type: ignore[arg-type]
+
     def put_object(
         self,
         bucket_name: str,
@@ -170,7 +189,7 @@ class InMemoryStorageBackend:
         meta = objs[key]
         return bytes(meta["data"]), str(meta["content_type"])  # type: ignore[arg-type]
 
-    def delete_object(self, bucket_name: str, key: str) -> None:
+    def delete_object(self, bucket_name: str, key: str) -> int:
         objs = self._objects.get(bucket_name)
         if objs is None or key not in objs:
             raise StorageOperationError(f"Objek '{key}' tidak ditemukan.", status_code=404)
@@ -181,7 +200,16 @@ class InMemoryStorageBackend:
                 "Access Denied (HTTP 403): Penghapusan ditolak oleh kebijakan Object Lock (WORM).",
                 status_code=403,
             )
+        removed_size = int(meta["size_bytes"])  # type: ignore[arg-type]
         del objs[key]
+        return removed_size
+
+    def create_access_key(self, access_key: str, secret_key: str, policy_scope: str) -> None:
+        self._keys[access_key] = {"scope": policy_scope, "revoked": False}
+
+    def revoke_access_key(self, access_key: str) -> None:
+        if access_key in self._keys:
+            self._keys[access_key]["revoked"] = True
 
     def health_check(self) -> dict[str, object]:
         return {
@@ -192,7 +220,7 @@ class InMemoryStorageBackend:
 
 
 class MinIOStorageBackend:
-    """Live boto3 S3 client communicating with MinIO Distributed EC:4."""
+    """Live boto3 S3 client + mc admin service-account bridge for MinIO Distributed EC:4."""
 
     def __init__(self) -> None:
         self._client = boto3.client(
@@ -203,6 +231,16 @@ class MinIOStorageBackend:
             verify=settings.s3_verify_ssl,
             config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
         )
+
+    def _run_mc(self, args: list[str]) -> None:
+        scheme_rest = settings.s3_internal_endpoint.split("://", 1)
+        scheme = scheme_rest[0] if len(scheme_rest) == 2 else "http"
+        host = scheme_rest[-1].rstrip("/")
+        mc_env = {**os.environ, "MC_HOST_skjs3": f"{scheme}://{settings.minio_root_user}:{settings.minio_root_password}@{host}"}
+        try:
+            subprocess.run(["mc", *args], env=mc_env, check=True, capture_output=True, text=True, timeout=15)
+        except (FileNotFoundError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+            raise StorageOperationError(f"Gagal sinkronisasi IAM MinIO: {exc}", status_code=502) from exc
 
     def create_bucket(
         self,
@@ -260,6 +298,13 @@ class MinIOStorageBackend:
             )
         return items
 
+    def get_object_size(self, bucket_name: str, key: str) -> int | None:
+        try:
+            head = self._client.head_object(Bucket=bucket_name, Key=key)
+            return int(head.get("ContentLength", 0))
+        except ClientError:
+            return None
+
     def put_object(
         self,
         bucket_name: str,
@@ -289,13 +334,32 @@ class MinIOStorageBackend:
             status_code = 404 if code in {"NoSuchKey", "NoSuchBucket"} else 502
             raise StorageOperationError(f"Gagal mengunduh objek ({code}): {exc}", status_code=status_code) from exc
 
-    def delete_object(self, bucket_name: str, key: str) -> None:
+    def delete_object(self, bucket_name: str, key: str) -> int:
+        size = 0
+        delete_kwargs: dict[str, str] = {"Bucket": bucket_name, "Key": key}
         try:
-            self._client.delete_object(Bucket=bucket_name, Key=key)
+            head = self._client.head_object(Bucket=bucket_name, Key=key)
+            size = int(head.get("ContentLength", 0))
+            if head.get("VersionId"):
+                delete_kwargs["VersionId"] = head["VersionId"]
+        except ClientError as exc:
+            code = exc.response.get("Error", {}).get("Code", "")
+            if code in {"404", "NoSuchKey", "NotFound"}:
+                raise StorageOperationError(f"Objek '{key}' tidak ditemukan.", status_code=404) from exc
+
+        try:
+            self._client.delete_object(**delete_kwargs)
+            return size
         except ClientError as exc:
             code = exc.response.get("Error", {}).get("Code", "")
             status_code = 403 if code == "AccessDenied" else 502
             raise StorageOperationError(f"Penghapusan objek ditolak ({code}): {exc}", status_code=status_code) from exc
+
+    def create_access_key(self, access_key: str, secret_key: str, policy_scope: str) -> None:
+        self._run_mc(["admin", "user", "svcacct", "add", "skjs3", settings.minio_root_user, "--access-key", access_key, "--secret-key", secret_key, "--name", policy_scope])
+
+    def revoke_access_key(self, access_key: str) -> None:
+        self._run_mc(["admin", "user", "svcacct", "disable", "skjs3", access_key])
 
     def health_check(self) -> dict[str, object]:
         try:
@@ -306,10 +370,14 @@ class MinIOStorageBackend:
 
 
 _memory_singleton = InMemoryStorageBackend()
+_minio_singleton: MinIOStorageBackend | None = None
 
 
 def get_storage_backend() -> StorageBackend:
-    """Factory returning configured storage backend."""
+    """Factory returning a cached configured storage backend."""
+    global _minio_singleton
     if settings.storage_backend.lower() == "minio":
-        return MinIOStorageBackend()
+        if _minio_singleton is None:
+            _minio_singleton = MinIOStorageBackend()
+        return _minio_singleton
     return _memory_singleton

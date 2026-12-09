@@ -60,14 +60,20 @@
         dev: "{{ item.dev }}"
       loop: "{{ minio_disks }}"
 
+    - name: Read XFS partition UUIDs
+      ansible.builtin.command: "blkid -s UUID -o value {{ item.dev }}"
+      register: xfs_uuids
+      changed_when: false
+      loop: "{{ minio_disks }}"
+
     - name: Mount XFS disks persistently by UUID
       ansible.posix.mount:
-        path: "{{ item.mount }}"
-        src: "{{ item.dev }}"
+        path: "{{ item.item.mount }}"
+        src: "UUID={{ item.stdout | trim }}"
         fstype: xfs
         opts: defaults,noatime
         state: mounted
-      loop: "{{ minio_disks }}"
+      loop: "{{ xfs_uuids.results }}"
 
     - name: Set ownership on MinIO mount points
       ansible.builtin.file:
@@ -77,6 +83,12 @@
         group: minio-user
         mode: "0750"
       loop: "{{ minio_disks }}"
+
+    - name: Download MinIO server binary if missing
+      ansible.builtin.get_url:
+        url: https://dl.min.io/server/minio/release/linux-amd64/minio
+        dest: /usr/local/bin/minio
+        mode: "0755"
 
     - name: Deploy /etc/default/minio (Cuplikan 2.1)
       ansible.builtin.template:
@@ -117,11 +129,18 @@
         name: nginx
         state: present
 
-    - name: Copy Lab SKJ Nginx S3 reverse proxy config
-      ansible.builtin.copy:
-        src: ../../../nginx/conf.d/s3-skj.conf
+    - name: Deploy bare-metal Lab SKJ Nginx reverse proxy config
+      ansible.builtin.template:
+        src: templates/s3-skj.conf.j2
         dest: /etc/nginx/sites-available/s3-skj.conf
         mode: "0644"
+      notify: Reload Nginx
+
+    - name: Enable s3-skj site in Nginx
+      ansible.builtin.file:
+        src: /etc/nginx/sites-available/s3-skj.conf
+        dest: /etc/nginx/sites-enabled/s3-skj.conf
+        state: link
       notify: Reload Nginx
 
   handlers:

@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Verify Restic backup integrity by restoring latest snapshot and comparing SHA-256 checksums (Tabel 2.5 #4).
 
-SOURCE_DIR="${1:-/srv/data-penting}"
+SOURCE_DIR="$(realpath "${1:-/srv/data-penting}")"
 RESTORE_DIR="$(mktemp -d /tmp/restic-verify-XXXXXX)"
 trap 'rm -rf "${RESTORE_DIR}"' EXIT
 
@@ -20,8 +20,8 @@ echo "Restoring latest snapshot to ${RESTORE_DIR}..."
 restic "${CA_CERT_FLAG[@]}" restore latest --target "${RESTORE_DIR}"
 
 echo "Comparing SHA-256 checksums..."
-ORIG_HASH=$(cd "${SOURCE_DIR}" && find . -type f | sort | xargs sha256sum)
-REST_HASH=$(cd "${RESTORE_DIR}${SOURCE_DIR}" && find . -type f | sort | xargs sha256sum)
+ORIG_HASH=$(cd "${SOURCE_DIR}" && find . -type f -print0 | sort -z | xargs -0 sha256sum)
+REST_HASH=$(cd "${RESTORE_DIR}${SOURCE_DIR}" && find . -type f -print0 | sort -z | xargs -0 sha256sum)
 
 if [[ "${ORIG_HASH}" == "${REST_HASH}" ]]; then
   echo "PASS: Restored files match source SHA-256 checksums identically."

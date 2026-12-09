@@ -120,7 +120,7 @@ async def request_cryptographic_erasure(
     return UuPdpErasureResponse(
         status="scheduled_cryptographic_erasure",
         bucket_name=bucket.name,
-        method="SSE-S3 Vault Key Destruction + Bucket Freeze",
+        method="Bucket Freeze + Operator Vault Key Erasure Queue",
         notification_sla_hours=72,
         audit_id=audit.id,
     )

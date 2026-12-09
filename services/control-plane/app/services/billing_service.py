@@ -1,6 +1,6 @@
-"""Billing catalog (Tabel 4.5), AWS S3 Singapore comparison, and TCO metrics (Tabel 4.6)."""
+"""Billing catalog (Tabel 4.5) and quota calculations."""
 
-from app.schemas import AwsComparisonResponse, PlanSpec
+from app.schemas import PlanSpec
 
 GB_BYTES = 1024**3
 TB_GB = 1024
@@ -71,35 +71,3 @@ def compute_subscription_amount(plan: PlanSpec, tb_quantity: int = 10) -> tuple[
         qty = max(tb_quantity, 10)
         return qty * (plan.price_per_tb_idr or 90_000), qty * TB_GB * GB_BYTES
     return plan.monthly_price_idr, plan.quota_gb * GB_BYTES
-
-
-def compare_with_aws_s3(
-    storage_tb: float,
-    egress_multiplier: float = 1.0,
-    usd_to_idr: int = 16_000,
-) -> AwsComparisonResponse:
-    """Compare Monggo Simpan flat-rate Rupiah pricing vs AWS S3 ap-southeast-1 (Tabel 4.6).
-
-    Report reference:
-    - Blended Monggo Simpan rate: Rp100.000 / TB / bulan (Enterprise Rp90.000 / TB / bulan, Kreator Rp110.000 / TB).
-    - AWS S3 Singapore storage: ~Rp400.000 / TB / bulan ($0.025/GB × 1000 GB × Rp16.000).
-    - AWS S3 egress fee: $0.09 / GB × 1000 GB × egress_multiplier × usd_to_idr (= Rp1.440.000 / TB at 1× egress).
-    """
-    monggo_rate = 90_000 if storage_tb >= 10 else 100_000
-    monggo_monthly = round(storage_tb * monggo_rate)
-    aws_storage_monthly = round(storage_tb * 0.025 * 1000 * usd_to_idr)
-    aws_egress_monthly = round(storage_tb * egress_multiplier * 0.09 * 1000 * usd_to_idr)
-    aws_total = aws_storage_monthly + aws_egress_monthly
-    savings = max(aws_total - monggo_monthly, 0)
-    savings_pct = round((savings / aws_total) * 100, 2) if aws_total > 0 else 0.0
-
-    return AwsComparisonResponse(
-        storage_tb=storage_tb,
-        egress_multiplier=egress_multiplier,
-        monggo_monthly_idr=monggo_monthly,
-        aws_storage_monthly_idr=aws_storage_monthly,
-        aws_egress_monthly_idr=aws_egress_monthly,
-        aws_total_monthly_idr=aws_total,
-        monthly_savings_idr=savings,
-        savings_percent=savings_pct,
-    )

@@ -1,18 +1,15 @@
-"""Security utilities: bcrypt password hashing, JWT tokens, S3 key generator, and rate limiter."""
+"""Security utilities: bcrypt password hashing, JWT tokens, and S3 key generator."""
 
 import secrets
-import time
-from collections import defaultdict, deque
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 import bcrypt
 import jwt
-from fastapi import Depends, HTTPException, Request, Response, status
+from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.config import settings
 from app.database import get_db
@@ -79,34 +76,3 @@ async def require_admin(current_user: Annotated[User, Depends(get_current_user)]
             detail="Akses ditolak: hanya operator/admin Lab SKJ yang diizinkan.",
         )
     return current_user
-
-
-class RateLimitMiddleware(BaseHTTPMiddleware):
-    """Sliding-window per-IP rate limiter for API defense-in-depth."""
-
-    def __init__(self, app, max_requests_per_minute: int = 300):
-        super().__init__(app)
-        self.max_requests = max_requests_per_minute
-        self._hits: dict[str, deque[float]] = defaultdict(deque)
-
-    async def dispatch(self, request: Request, call_next) -> Response:
-        if request.url.path in {"/health", "/metrics"}:
-            return await call_next(request)
-
-        client_ip = request.client.host if request.client else "unknown"
-        now = time.monotonic()
-        window_start = now - 60.0
-        bucket = self._hits[client_ip]
-
-        while bucket and bucket[0] < window_start:
-            bucket.popleft()
-
-        if len(bucket) >= self.max_requests:
-            return Response(
-                content='{"detail":"Terlalu banyak permintaan (rate limit terlampaui)."}',
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                media_type="application/json",
-            )
-
-        bucket.append(now)
-        return await call_next(request)

@@ -22,7 +22,7 @@ async def test_register_first_user_admin_and_academic_tier(test_client: AsyncCli
     assert data["user"]["plan_code"] == "mahasiswa-starter"
     assert data["user"]["quota_bytes"] == 15 * (1024**3)
 
-    # Second non-.ac.id user gets normal user role & developer-pro default
+    # Second non-.ac.id user gets normal user role & free-trial 5 GB default
     resp2 = await test_client.post(
         "/api/v1/auth/register",
         json={
@@ -35,7 +35,8 @@ async def test_register_first_user_admin_and_academic_tier(test_client: AsyncCli
     data2 = resp2.json()
     assert data2["user"]["role"] == "user"
     assert data2["user"]["is_student_verified"] is False
-    assert data2["user"]["plan_code"] == "developer-pro"
+    assert data2["user"]["plan_code"] == "free-trial"
+    assert data2["user"]["quota_bytes"] == 5 * (1024**3)
 
 
 @pytest.mark.asyncio

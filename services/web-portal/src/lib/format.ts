@@ -44,6 +44,6 @@ export function estimateAwsSavings(storageTb: number, egressMultiplier: number):
   const awsStorage = Math.round(storageTb * 0.025 * 1000 * 16_000);
   const awsEgress = Math.round(storageTb * egressMultiplier * 0.09 * 1000 * 16_000);
   const awsTotalIdr = awsStorage + awsEgress;
-  const savingsPercent = awsTotalIdr > 0 ? Number((((awsTotalIdr - monggoIdr) / awsTotalIdr) * 100).toFixed(1)) : 0;
+  const savingsPercent = awsTotalIdr > 0 ? Number((((awsTotalIdr - monggoIdr) / awsTotalIdr) * 100).toFixed(2)) : 0;
   return { monggoIdr, awsTotalIdr, savingsPercent };
 }

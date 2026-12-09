@@ -140,7 +140,6 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-skj-s3-admin}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-dev-only-change-in-env-9981}
       S3_VERIFY_SSL: ${S3_VERIFY_SSL:-false}
-      VAULT_ADDR: ${VAULT_ADDR:-http://vault:8200}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3000,https://s3.labskj.internal,https://localhost}
     networks:
       - vlan10_mgmt
@@ -205,7 +204,7 @@ services:
     volumes:
       - ./infra/vault/kes/config.yml:/etc/kes/config.yml:ro
       - ./infra/vault/certs:/etc/kes/certs:ro
-    command: server --config=/etc/kes/config.yml --auth=off
+    command: server --config=/etc/kes/config.yml
     networks:
       - vlan20_storage
     depends_on:

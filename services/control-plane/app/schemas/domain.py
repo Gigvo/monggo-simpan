@@ -127,23 +127,6 @@ class PlanSpec(BaseModel):
     features: list[str]
 
 
-class AwsComparisonRequest(BaseModel):
-    storage_tb: float = Field(default=1.0, ge=0.1, le=1000.0)
-    egress_multiplier: float = Field(default=1.0, ge=0.0, le=10.0)
-    usd_to_idr: int = Field(default=16000, ge=10000, le=30000)
-
-
-class AwsComparisonResponse(BaseModel):
-    storage_tb: float
-    egress_multiplier: float
-    monggo_monthly_idr: int
-    aws_storage_monthly_idr: int
-    aws_egress_monthly_idr: int
-    aws_total_monthly_idr: int
-    monthly_savings_idr: int
-    savings_percent: float
-
-
 class SubscribePlanRequest(BaseModel):
     plan_code: str
     tb_quantity: int = Field(default=10, ge=10, le=500)

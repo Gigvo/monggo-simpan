@@ -29,7 +29,7 @@ run_mc quota set skjs3/backup-umkm-01 --size 250GB
 echo "Creating benchmark bucket benchmark-skj..."
 run_mc mb --ignore-existing skjs3/benchmark-skj
 
-echo "Applying 7-day incomplete multipart upload cleanup rule..."
-run_mc ilm rule add --expire-days "7" --noncurrent-expire-days "30" skjs3/backup-umkm-01 || true
+echo "Applying 30-day noncurrent version & delete-marker cleanup rule..."
+run_mc ilm rule add --noncurrent-expire-days "30" --expire-delete-marker skjs3/backup-umkm-01 || true
 
 echo "Cluster initialization complete."

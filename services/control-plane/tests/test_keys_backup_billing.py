@@ -54,27 +54,16 @@ async def test_access_key_lifecycle_and_restic_bundle(test_client: AsyncClient) 
 
 
 @pytest.mark.asyncio
-async def test_billing_plans_aws_comparison_and_subscribe(test_client: AsyncClient) -> None:
+async def test_billing_plans_pending_invoice_and_admin_confirm(test_client: AsyncClient) -> None:
     plans_resp = await test_client.get("/api/v1/billing/plans")
     assert plans_resp.status_code == 200
     plans = plans_resp.json()
     assert len(plans) == 5
     assert any(p["code"] == "kreator-umkm" and p["monthly_price_idr"] == 110_000 for p in plans)
 
-    # Tabel 4.6 comparison: 1 TB + 1x egress -> Monggo Simpan Rp100k vs AWS Rp1.84M (>90% savings)
-    cmp_resp = await test_client.post(
-        "/api/v1/billing/compare-aws",
-        json={"storage_tb": 1.0, "egress_multiplier": 1.0, "usd_to_idr": 16000},
-    )
-    assert cmp_resp.status_code == 200
-    cmp_data = cmp_resp.json()
-    assert cmp_data["monggo_monthly_idr"] == 100_000
-    assert cmp_data["aws_total_monthly_idr"] == 1_840_000
-    assert cmp_data["savings_percent"] > 90.0
-
-    # Non-student cannot subscribe mahasiswa-starter
-    user_headers = await _auth_headers(test_client, "admin@bisnis.co.id")
-    # Second user so non-student
+    # First user becomes admin
+    admin_headers = await _auth_headers(test_client, "admin@ugm.ac.id")
+    # Second user is non-student tenant
     user2_headers = await _auth_headers(test_client, "umkm@bisnis.co.id")
     denied = await test_client.post(
         "/api/v1/billing/subscribe",
@@ -83,6 +72,7 @@ async def test_billing_plans_aws_comparison_and_subscribe(test_client: AsyncClie
     )
     assert denied.status_code == 403
 
+    # Paid subscription creates pending invoice; quota remains 5 GB until admin confirms
     sub = await test_client.post(
         "/api/v1/billing/subscribe",
         headers=user2_headers,
@@ -90,8 +80,23 @@ async def test_billing_plans_aws_comparison_and_subscribe(test_client: AsyncClie
     )
     assert sub.status_code == 201
     assert sub.json()["amount_idr"] == 110_000
+    assert sub.json()["status"] == "pending"
+
+    me_before = await test_client.get("/api/v1/auth/me", headers=user2_headers)
+    assert me_before.json()["plan_code"] == "free-trial"
+
+    # Admin confirms payment -> invoice paid & quota upgraded to 1 TB
+    confirm = await test_client.post(
+        f"/api/v1/billing/invoices/{sub.json()['id']}/confirm",
+        headers=admin_headers,
+    )
+    assert confirm.status_code == 200
+    assert confirm.json()["status"] == "paid"
+
+    me_after = await test_client.get("/api/v1/auth/me", headers=user2_headers)
+    assert me_after.json()["plan_code"] == "kreator-umkm"
+    assert me_after.json()["quota_bytes"] == 1024 * (1024**3)
 
     inv = await test_client.get("/api/v1/billing/invoices", headers=user2_headers)
     assert inv.status_code == 200
     assert len(inv.json()) == 1
-    assert user_headers is not None

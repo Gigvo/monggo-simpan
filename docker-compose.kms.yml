@@ -1,0 +1,25 @@
+# Compose override enabling MinIO SSE-S3 encryption via Vault + KES (--profile kms)
+x-minio-kms-env: &minio-kms-env
+  MINIO_KMS_KES_ENDPOINT: ${MINIO_KMS_KES_ENDPOINT:-https://kes:7373}
+  MINIO_KMS_KES_KEY_NAME: ${MINIO_KMS_KES_KEY_NAME:-skj-s3-master-key}
+  MINIO_KMS_KES_CERT_FILE: /etc/minio/certs/kes.crt
+  MINIO_KMS_KES_KEY_FILE: /etc/minio/certs/kes.key
+  MINIO_KMS_KES_CAPATH: /etc/minio/certs/labskj-ca.crt
+
+services:
+  minio1:
+    environment: *minio-kms-env
+    volumes:
+      - ./infra/vault/certs:/etc/minio/certs:ro
+  minio2:
+    environment: *minio-kms-env
+    volumes:
+      - ./infra/vault/certs:/etc/minio/certs:ro
+  minio3:
+    environment: *minio-kms-env
+    volumes:
+      - ./infra/vault/certs:/etc/minio/certs:ro
+  minio4:
+    environment: *minio-kms-env
+    volumes:
+      - ./infra/vault/certs:/etc/minio/certs:ro

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.database import get_db
 from app.models import User
 from app.schemas import (
@@ -32,23 +33,31 @@ def is_academic_email(email: str) -> bool:
     return domain == "ac.id" or domain.endswith(".ac.id")
 
 
+def _resolve_initial_role(normalized_email: str, total_users: int) -> str:
+    if settings.admin_bootstrap_email:
+        return "admin" if normalized_email == settings.admin_bootstrap_email.strip().lower() else "user"
+    if settings.environment.lower() in {"development", "test"} and total_users == 0:
+        return "admin"
+    return "user"
+
+
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 async def register_user(
     payload: UserRegisterRequest,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> TokenResponse:
-    """Register a new user; first registered user becomes Lab SKJ admin if none exists."""
+    """Register a new user with .ac.id 15 GB student tier or 5 GB free-trial tier."""
     normalized_email = payload.email.strip().lower()
     existing = await db.execute(select(User).where(User.email == normalized_email))
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email sudah terdaftar.")
 
     total_users = (await db.execute(select(func.count(User.id)))).scalar_one()
-    role = "admin" if total_users == 0 else "user"
+    role = _resolve_initial_role(normalized_email, total_users)
     student_verified = is_academic_email(normalized_email)
-    plan_code = "mahasiswa-starter" if student_verified else "developer-pro"
-    quota_gb = 15 if student_verified else 250
+    plan_code = "mahasiswa-starter" if student_verified else "free-trial"
+    quota_gb = 15 if student_verified else 5
 
     user = User(
         email=normalized_email,
@@ -84,11 +93,11 @@ async def login_user(
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> TokenResponse:
-    """Authenticate user with email & password and issue JWT."""
+    """Authenticate active user with email & password and issue JWT."""
     normalized_email = payload.email.strip().lower()
     result = await db.execute(select(User).where(User.email == normalized_email))
     user = result.scalar_one_or_none()
-    if user is None or not verify_password(payload.password, user.hashed_password):
+    if user is None or not user.is_active or not verify_password(payload.password, user.hashed_password):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Email atau password salah.")
 
     client_ip = request.client.host if request.client else "127.0.0.1"

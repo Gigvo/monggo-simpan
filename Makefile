@@ -10,7 +10,7 @@ up: init-certs
 	docker compose up -d --build
 
 up-kms: init-certs
-	docker compose --profile kms up -d --build
+	docker compose -f docker-compose.yml -f docker-compose.kms.yml --profile kms up -d --build
 
 down:
 	docker compose --profile kms down

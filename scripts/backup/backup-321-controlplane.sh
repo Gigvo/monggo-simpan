@@ -28,7 +28,7 @@ else
 fi
 
 echo "[2/3] Archiving Vault data & infra configs..."
-tar -czf "${WORK_DIR}/infra-and-vault.tar.gz" infra/nginx/conf.d infra/observability infra/vault/config infra/vault/kes
+tar -czf "${WORK_DIR}/infra-and-vault.tar.gz" infra/nginx/conf.d infra/observability infra/vault/config infra/vault/kes infra/vault/data
 
 echo "[3/3] Creating encrypted 3-2-1 bundle..."
 TAR_OUT="${WORK_DIR}/monggo-321-${TIMESTAMP}.tar.gz"

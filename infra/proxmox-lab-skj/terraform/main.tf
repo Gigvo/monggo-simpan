@@ -25,6 +25,7 @@ locals {
       nics = [
         { bridge = var.vm_bridge, vlan = 30, ip = "10.10.30.10/24", gw = "10.10.30.1" },
         { bridge = var.vm_bridge, vlan = 20, ip = "10.10.20.10/24", gw = null },
+        { bridge = var.vm_bridge, vlan = 10, ip = "10.10.10.10/24", gw = null },
       ]
     }
     "vm-control-kms" = {

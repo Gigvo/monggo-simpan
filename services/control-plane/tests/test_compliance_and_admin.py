@@ -17,11 +17,11 @@ async def test_compliance_uu_pdp_and_admin_containment(test_client: AsyncClient)
     admin_headers = await _register(test_client, "operator@ugm.ac.id")
     user_headers = await _register(test_client, "user@company.id")
 
-    # User creates bucket & access key
+    # User creates bucket & access key (within 5 GB free-trial quota)
     await test_client.post(
         "/api/v1/buckets",
         headers=user_headers,
-        json={"name": "tenant-data-01", "quota_gb": 10, "object_lock_enabled": False},
+        json={"name": "tenant-data-01", "quota_gb": 5, "object_lock_enabled": False},
     )
     key_resp = await test_client.post(
         "/api/v1/keys",

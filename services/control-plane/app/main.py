@@ -10,7 +10,6 @@ from prometheus_client import CONTENT_TYPE_LATEST, Counter, generate_latest
 from app.config import settings
 from app.database import Base, engine
 from app.routers import admin, auth, backup, billing, buckets, compliance, keys, objects
-from app.security import RateLimitMiddleware
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
@@ -41,7 +40,6 @@ def create_app() -> FastAPI:
         allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],
     )
-    application.add_middleware(RateLimitMiddleware, max_requests_per_minute=settings.rate_limit_per_minute)
 
     api_prefix = "/api/v1"
     application.include_router(auth.router, prefix=api_prefix)

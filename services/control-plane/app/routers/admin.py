@@ -1,5 +1,6 @@
 """Admin & Lab SKJ Operations router: overview, PUE simulator, NIST SP 800-61 containment."""
 
+import asyncio
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -16,7 +17,11 @@ from app.services.ops_service import (
     get_sla_matrix,
     get_tco_summary,
 )
-from app.services.s3_service import StorageBackend, get_storage_backend
+from app.services.s3_service import (
+    StorageBackend,
+    StorageOperationError,
+    get_storage_backend,
+)
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -33,9 +38,10 @@ async def get_ops_overview(
     user_count = (await db.execute(select(func.count(User.id)))).scalar_one()
     bucket_count = (await db.execute(select(func.count(BucketRecord.id)))).scalar_one()
     total_used_bytes = (await db.execute(select(func.coalesce(func.sum(BucketRecord.used_bytes), 0)))).scalar_one()
+    health = await asyncio.to_thread(storage.health_check)
 
     return {
-        "cluster_health": storage.health_check(),
+        "cluster_health": health,
         "tenants_total": user_count,
         "buckets_total": bucket_count,
         "total_used_bytes": int(total_used_bytes),
@@ -52,12 +58,18 @@ async def nist_revoke_compromised_key(
     request: Request,
     admin_user: Annotated[User, Depends(require_admin)],
     db: Annotated[AsyncSession, Depends(get_db)],
+    storage: Annotated[StorageBackend, Depends(get_storage_backend)],
 ) -> dict[str, object]:
-    """NIST SP 800-61 Phase 2 Containment: disable compromised IAM access key immediately."""
+    """NIST SP 800-61 Phase 2 Containment: disable compromised IAM access key in MinIO & DB."""
     result = await db.execute(select(AccessKeyRecord).where(AccessKeyRecord.access_key_id == access_key_id))
     record = result.scalar_one_or_none()
     if record is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Access key tidak ditemukan.")
+
+    try:
+        await asyncio.to_thread(storage.revoke_access_key, access_key_id)
+    except StorageOperationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
     record.is_revoked = True
     await db.commit()
