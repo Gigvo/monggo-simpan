@@ -15,7 +15,7 @@ DOCKER_NETWORK="${DOCKER_NETWORK:-monggo-simpan_vlan20_storage}"
 run_mc() {
   docker run --rm --network "${DOCKER_NETWORK}" \
     -e "MC_HOST_skjs3=http://${MINIO_USER}:${MINIO_PASS}@minio1:9000" \
-    quay.io/minio/mc:RELEASE.2025-04-16T18-13-26Z "$@"
+    cgr.dev/chainguard/minio-client:latest "$@"
 }
 
 echo "Checking MinIO cluster health via ${MINIO_ENDPOINT}..."

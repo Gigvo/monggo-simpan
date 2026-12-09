@@ -238,8 +238,11 @@ class MinIOStorageBackend:
         host = scheme_rest[-1].rstrip("/")
         mc_env = {**os.environ, "MC_HOST_skjs3": f"{scheme}://{settings.minio_root_user}:{settings.minio_root_password}@{host}"}
         try:
-            subprocess.run(["mc", *args], env=mc_env, check=True, capture_output=True, text=True, timeout=15)
-        except (FileNotFoundError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+            subprocess.run(["mc", "--config-dir", "/tmp/.mc", *args], env=mc_env, check=True, capture_output=True, text=True, timeout=15)
+        except subprocess.CalledProcessError as exc:
+            detail = (exc.stderr or exc.stdout or str(exc)).strip()
+            raise StorageOperationError(f"Gagal sinkronisasi IAM MinIO: {detail}", status_code=502) from exc
+        except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
             raise StorageOperationError(f"Gagal sinkronisasi IAM MinIO: {exc}", status_code=502) from exc
 
     def create_bucket(
@@ -321,8 +324,10 @@ class MinIOStorageBackend:
                 last_modified=datetime.now(UTC).isoformat(),
             )
         except ClientError as exc:
-            code = exc.response.get("Error", {}).get("Code", "")
-            status_code = 403 if code == "AccessDenied" else 502
+            err = exc.response.get("Error", {})
+            code = err.get("Code", "")
+            msg = err.get("Message", "")
+            status_code = 403 if (code == "AccessDenied" or (code == "InvalidRequest" and "WORM" in msg)) else 502
             raise StorageOperationError(f"Gagal mengunggah objek ({code}): {exc}", status_code=status_code) from exc
 
     def get_object(self, bucket_name: str, key: str) -> tuple[bytes, str]:
@@ -351,8 +356,10 @@ class MinIOStorageBackend:
             self._client.delete_object(**delete_kwargs)
             return size
         except ClientError as exc:
-            code = exc.response.get("Error", {}).get("Code", "")
-            status_code = 403 if code == "AccessDenied" else 502
+            err = exc.response.get("Error", {})
+            code = err.get("Code", "")
+            msg = err.get("Message", "")
+            status_code = 403 if (code == "AccessDenied" or (code == "InvalidRequest" and "WORM" in msg)) else 502
             raise StorageOperationError(f"Penghapusan objek ditolak ({code}): {exc}", status_code=status_code) from exc
 
     def create_access_key(self, access_key: str, secret_key: str, policy_scope: str) -> None:

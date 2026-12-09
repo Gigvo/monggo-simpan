@@ -39,7 +39,7 @@ def create_access_token(subject: str, role: str, expires_delta: timedelta | None
 def generate_s3_credentials() -> tuple[str, str]:
     """Generate a least-privilege S3 access key (SKJ_ prefix) and secret key."""
     access_key = f"SKJ_{secrets.token_hex(8).upper()}"
-    secret_key = secrets.token_urlsafe(32)
+    secret_key = secrets.token_hex(20)
     return access_key, secret_key
 
 

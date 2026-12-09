@@ -135,9 +135,11 @@ def check_worm_object_lock(s3, worm_bucket: str) -> CommissioningResult:
             s3.delete_object(**del_kwargs)
             return CommissioningResult(3, "Proteksi Ransomware (WORM)", "FAIL", "DELETE tidak ditolak")
         except ClientError as exc:
-            code = exc.response.get("Error", {}).get("Code", "")
-            if code == "AccessDenied":
-                return CommissioningResult(3, "Proteksi Ransomware (WORM)", "PASS", "HTTP 403 AccessDenied terkonfirmasi")
+            err = exc.response.get("Error", {})
+            code = err.get("Code", "")
+            msg = err.get("Message", "")
+            if code == "AccessDenied" or (code == "InvalidRequest" and "WORM" in msg):
+                return CommissioningResult(3, "Proteksi Ransomware (WORM)", "PASS", f"WORM block terkonfirmasi ({code})")
             return CommissioningResult(3, "Proteksi Ransomware (WORM)", "FAIL", f"Kode tak terduga: {code}")
     except Exception as exc:  # noqa: BLE001
         return CommissioningResult(3, "Proteksi Ransomware (WORM)", "FAIL", str(exc))
