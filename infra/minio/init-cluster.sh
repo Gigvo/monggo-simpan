@@ -1,11 +1,32 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export MSYS_NO_PATHCONV=1
 
 # Initialize MinIO Distributed Cluster (Cuplikan 2.3):
 # - Alias skjs3
 # - Bucket backup-umkm-01 with Object Lock (WORM), 30d default governance retention, 250GB quota
 # - Bucket benchmark-skj for MinIO warp performance tests
 # - 30-day noncurrent version & delete-marker cleanup lifecycle rule
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+if [[ -f "${REPO_ROOT}/.env" ]]; then
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    line="${line%$'\r'}"
+    [[ -z "${line}" || "${line}" == \#* || "${line}" != *=* ]] && continue
+    key="${line%%=*}"
+    val="${line#*=}"
+    key="${key// /}"
+    val="${val#\"}" ; val="${val%\"}"
+    val="${val#\'}" ; val="${val%\'}"
+    case "${key}" in
+      MINIO_ROOT_USER|MINIO_ROOT_PASSWORD|MINIO_INTERNAL_ENDPOINT|DOCKER_NETWORK)
+        if [[ -z "${!key:-}" ]]; then
+          export "${key}=${val}"
+        fi
+        ;;
+    esac
+  done < "${REPO_ROOT}/.env"
+fi
 
 MINIO_ENDPOINT="${MINIO_INTERNAL_ENDPOINT:-http://minio1:9000}"
 MINIO_USER="${MINIO_ROOT_USER:-skj-s3-admin}"

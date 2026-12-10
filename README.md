@@ -35,9 +35,9 @@ flowchart TB
 
 ---
 
-## Quickstart (Zsh)
+## Quickstart (Zsh / Git Bash)
 
-1. Salin berkas environment dan sesuaikan kredensial lokal:
+1. Salin berkas environment dan sesuaikan kredensial lokal (port default Nginx sudah diset ke `8080`/`8443` agar tidak bentrok dengan port `80`/`443` Windows/macOS):
 
 ```zsh
 cp .env.example .env
@@ -49,16 +49,24 @@ cp .env.example .env
 make up
 ```
 
+Atau tanpa `make` (misalnya di Git Bash Windows):
+
+```zsh
+./infra/nginx/generate-certs.sh
+docker compose up -d --build
+```
+
 3. Inisialisasi klaster MinIO (`backup-umkm-01` dengan Object Lock WORM 30 hari & kuota 250 GB):
 
 ```zsh
 make init-cluster
+# atau langsung: ./infra/minio/init-cluster.sh
 ```
 
 4. Akses antarmuka layanan:
 - **Web Portal (Next.js 15):** `http://localhost:3000`
 - **Control Plane API (Swagger):** `http://localhost:8000/docs`
-- **S3 Endpoint (Nginx TLS 1.3):** `https://localhost` (`s3.labskj.internal`)
+- **S3 Endpoint (Nginx TLS 1.3):** `https://localhost:8443` (`s3.labskj.internal`)
 - **Grafana Observability:** `http://localhost:3001`
 - **Prometheus / Alertmanager:** `http://localhost:9090` / `http://localhost:9093`
 
