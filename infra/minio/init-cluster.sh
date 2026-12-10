@@ -5,7 +5,7 @@ set -euo pipefail
 # - Alias skjs3
 # - Bucket backup-umkm-01 with Object Lock (WORM), 30d default governance retention, 250GB quota
 # - Bucket benchmark-skj for MinIO warp performance tests
-# - 7-day abort incomplete multipart upload lifecycle rule
+# - 30-day noncurrent version & delete-marker cleanup lifecycle rule
 
 MINIO_ENDPOINT="${MINIO_INTERNAL_ENDPOINT:-http://minio1:9000}"
 MINIO_USER="${MINIO_ROOT_USER:-skj-s3-admin}"

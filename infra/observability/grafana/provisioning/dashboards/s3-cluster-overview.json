@@ -31,7 +31,7 @@
       "type": "stat",
       "title": "S3 API p95 Latency (ms)",
       "gridPos": { "x": 18, "y": 0, "w": 6, "h": 4 },
-      "targets": [{ "expr": "1000 * histogram_quantile(0.95, sum(rate(minio_s3_requests_ttfb_seconds_bucket[5m])) by (le))" }]
+      "targets": [{ "expr": "1000 * histogram_quantile(0.95, sum(rate(minio_s3_requests_ttfb_seconds_distribution{job=\"minio-cluster\"}[5m])) by (le))" }]
     },
     {
       "id": 5,

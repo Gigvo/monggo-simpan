@@ -98,7 +98,7 @@ groups:
   - name: lab-skj-api-performance
     rules:
       - alert: S3ApiLatencyP95Warning
-        expr: histogram_quantile(0.95, sum(rate(minio_s3_requests_ttfb_seconds_bucket[5m])) by (le)) > 0.5
+        expr: histogram_quantile(0.95, sum(rate(minio_s3_requests_ttfb_seconds_distribution{job="minio-cluster"}[5m])) by (le)) > 0.5
         for: 5m
         labels:
           severity: warning
@@ -108,7 +108,7 @@ groups:
           description: "Audit beban trafik Nginx dan bottleneck I/O disk."
 
       - alert: S3ApiLatencyP95Critical
-        expr: histogram_quantile(0.95, sum(rate(minio_s3_requests_ttfb_seconds_bucket[5m])) by (le)) > 1.5
+        expr: histogram_quantile(0.95, sum(rate(minio_s3_requests_ttfb_seconds_distribution{job="minio-cluster"}[5m])) by (le)) > 1.5
         for: 2m
         labels:
           severity: critical
