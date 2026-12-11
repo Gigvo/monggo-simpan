@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
+export MSYS2_ARG_CONV_EXCL="*"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-NGINX_CERTS_DIR="${SCRIPT_DIR}/certs"
-VAULT_CERTS_DIR="${SCRIPT_DIR}/../vault/certs"
+cd "${SCRIPT_DIR}"
+NGINX_CERTS_DIR="certs"
+VAULT_CERTS_DIR="../vault/certs"
 
 mkdir -p "${NGINX_CERTS_DIR}" "${VAULT_CERTS_DIR}"
 
@@ -69,4 +71,4 @@ cp "${NGINX_CERTS_DIR}/labskj-ca.crt" "${VAULT_CERTS_DIR}/labskj-ca.crt"
 rm -f "${NGINX_CERTS_DIR}"/*.csr "${NGINX_CERTS_DIR}/s3.ext" "${VAULT_CERTS_DIR}"/*.csr "${VAULT_CERTS_DIR}/kes.ext"
 chmod 600 "${NGINX_CERTS_DIR}"/*.key "${VAULT_CERTS_DIR}"/*.key
 
-echo "TLS certificates generated in ${NGINX_CERTS_DIR} and ${VAULT_CERTS_DIR}."
+echo "TLS certificates generated in ${SCRIPT_DIR}/${NGINX_CERTS_DIR} and $(cd "${VAULT_CERTS_DIR}" && pwd)."
